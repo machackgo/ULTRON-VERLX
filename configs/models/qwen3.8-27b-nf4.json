@@ -1,0 +1,13 @@
+{
+  "name": "qwen3.8-27b-base-nf4",
+  "backend": "hf_nf4",
+  "model_id": "Qwen/Qwen3.8-27B",
+  "revision": "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0",
+  "path": "/scratch/<user>/resume-ai/models/Qwen3.8-27B",
+  "integrity_manifest": "data/manifests/model-qwen3.8-27b.json",
+  "adapter": null,
+  "quantization": {"method": "bitsandbytes-nf4", "double_quant": true, "compute_dtype": "bfloat16"},
+  "chat_format": "hf-chat-template sha256:c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041",
+  "env_lock": "configs/env.lock.json",
+  "note": "Phase D/E. Backend not implemented in B2; using it raises NotImplementedError."
+}
