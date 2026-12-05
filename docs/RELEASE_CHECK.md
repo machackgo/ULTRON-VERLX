@@ -17,7 +17,7 @@ transformers ≥ 5.17.
   job ids and private-key or token patterns. The Stage 1 manifests, Slurm scripts and notes had their user paths, host
   names, job ids and Slurm account replaced by placeholders (`<user>`, `<gpu-node>`, `<job-id>`, `SBATCH_ACCOUNT`).
   What remains is synthetic test values, container mount paths and generic login-node names (`login-01`) in code
-  comments.
+  comments. The report PDF also names the WPI Turing cluster and carries the lead author's WPI e-mail.
 - **Digests:** every 64-hex string was checked against the project's private authorization records. The one match is
   the public base model's file-tree digest. The held-out-superset and frozen-configuration digests stay redacted, as in
   the reviewed export (`verlx/PROVENANCE.md`).
@@ -31,5 +31,8 @@ transformers ≥ 5.17.
 - **Independent review:** a separate reviewer checked the exact tree before publication, with verdict
   GO-WITH-FIXES. Its blockers (cluster identifiers in Stage 1 files; a report PDF quoting withheld protocol details) and
   minor points were fixed, or the item was removed, before the push.
-- **History:** this repository was published as a single fresh commit. Its history contains exactly the reviewed tree,
-  with no earlier commits, tags or LFS objects.
+- **Report (added 2026-12-04, second commit):** the intermediate report's public version was rebuilt from its
+  LaTeX source with the redactions listed in `docs/RESULTS_AND_STATUS.md`. Text extraction finds none of the removed
+  digests, job ids or pool details, and the page count is unchanged (11).
+- **History:** the first commit is a fresh single commit (no earlier history). The second commit adds the public report
+  and these documentation updates. There are no tags, releases or LFS objects.

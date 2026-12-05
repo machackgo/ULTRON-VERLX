@@ -30,9 +30,19 @@
 | Registered-study protocol modules (decision rules, λ calibration, qualification criteria, research-window drivers, sealed-evaluation custody) and the GPU entry points that import them | Protocol material of the registered study (see `verlx/PROVENANCE.md`) |
 | Records, outputs and grades of the registered study's runs; authorization and signing records; private review material | Custody and review records |
 | The class presentation deck | It contains the exploratory 27B counts held back above. To be added when they are released |
-| The team's intermediate report (12 November 2026) | It quotes protocol details, digest prefixes, the held-out pool definition and development-set numbers that this release otherwise withholds. Pending a decision on a redacted public version |
 | The teammates' small-model code, adapters and results | Their work, released by them if they choose |
 | Credentials of any kind | Never stored in any repository |
 
 ## Reports
-No report PDF is part of this release yet (see the table above). A final CS541 paper is not part of this release.
+- `reports/CS541_Intermediate_Report_Team_ULTRON_public.pdf`: the team's intermediate report (12 November 2026), as
+  submitted except that it is a **public version**. Configuration and code digests, internal commit ids, cluster job ids
+  and the held-out pool's candidate count, date window and family count are removed. Its development-set numbers
+  (base model, inspected development tasks) and pilot loss curves are labelled as such in the report. None is a held-out
+  or K = 2 result. The report also describes, in prose:
+  - the pre-registered decision thresholds and λ rule;
+  - the teacher qualification criteria and results;
+  - aggregate statistics of the ungraded training-set rollouts, and their seeds;
+  - GPU-hour totals.
+
+  The protocol modules and the run records themselves are not included.
+- A final CS541 paper is not part of this release.

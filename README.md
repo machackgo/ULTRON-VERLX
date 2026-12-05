@@ -3,7 +3,8 @@
 
 > **Release status (2026-12-04).** Public release for the WPI CS541 submission and portfolio use, approved by the course
 > instructor and all four team members (as reported by the lead author). Released here: the evaluation harness, the
-> termination-aware distillation library and its tests, documentation and environment pins. Trained 27B LoRA adapters are on Hugging Face (`docs/MODELS.md`). **The registered (K = 2) evaluation was
+> termination-aware distillation library and its tests, documentation, environment pins and the team's
+> intermediate report (public version). Trained 27B LoRA adapters are on Hugging Face (`docs/MODELS.md`). **The registered (K = 2) evaluation was
 > not completed; no K = 2 result exists or is claimed.** (K = 2: the confirmatory analysis of two matched S / D1 seed
 > pairs on a sealed held-out test set.) What was and was not completed: `docs/RESULTS_AND_STATUS.md`.
 > Reproduction: `docs/REPRODUCE.md`. Credits: `CONTRIBUTORS.md`. Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
@@ -195,7 +196,9 @@ As of the 2026-11-09 library snapshot; the current project status is in `docs/RE
 
 **At the time of this library snapshot (2026-11-09)** no research-scale training job had been run. Since then, 27B
 S, D1 and D2-pilot adapters were trained (see `docs/RESULTS_AND_STATUS.md`); the registered K = 2 evaluation was not
-completed, so this repository reports **no** pass rate, closure gap or confirmatory comparison between arms. The engineering facts below come **from private lab notes;
+completed, so this repository reports **no** held-out result for any trained arm and no confirmatory comparison between
+arms. The intermediate report (`reports/`) contains development-set numbers for the base model, pilot loss curves and
+exploratory calibration and rollout statistics, labelled as such. The engineering facts below come **from private lab notes;
 they are not independently verifiable in this repository.** They are recorded in the private research repository
 `VERLX-Harness`, branch `kd/p64-d2gate`, commit `8f91f33`, at the paths given. The determinism runs used
 *placeholder* teacher scores, so they validate mechanics, memory and reproducibility, not learning.
