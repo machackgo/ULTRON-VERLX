@@ -5,7 +5,7 @@
 |---|---|
 | Stage 1 evaluation harness (written before the course): generators, scoring, statistics, resumable runner, manifests, the Hugging Face NF4 inference backend, repeatability gates, the frozen B5B / B5C protocols and their results (`docs/stage1/STAGE1_REPORT.md`) | `ultron_eval/`, `tests/` (CPU tests) |
 | Termination-aware distillation library: layer-streamed FP8 teacher scoring and score store, bucketed KL with an exact `</think>` bucket, S / D1 / D2 adapter trainer with step-exact deterministic resume, D2 stop-point selection, `close_weight` termination reweighting, held-out isolation, leakage screening, sandboxed verification | `verlx/` (library snapshot of 2026-11-09, see `verlx/PROVENANCE.md`) and its CPU tests |
-| Engineering qualification on A30 GPUs: bit-identical deterministic resume, memory fit for 12k-token two-GPU training, diagnosis and fix of GPU-to-GPU copy corruption | README, Results § 4 "Engineering results" (lab-record facts; not independently verifiable here) |
+| Engineering qualification on A30 GPUs: bit-identical deterministic resume, memory fit for 12k-token two-GPU training, diagnosis and fix of GPU-to-GPU copy corruption | README, Results § 5 "Engineering results" (lab-record facts; not independently verifiable here) |
 | 27B pilot and engineering training runs | Adapters: `MOHDMUBASHIR/ULTRON-Pilot-Models` |
 | 27B **D2-pilot** training run: D1 loss with the `</think>` CE weight multiplied by 4/3; seed pair 0; 295 steps | Adapters: `MOHDMUBASHIR/ULTRON-27B-D2`, history in `MOHDMUBASHIR/ULTRON-27B-Intermediate-Adapters` |
 | 27B **S and D1** training runs of the registered study: S seed pairs 0–2 and D1 seed pairs 0–1 to step 295 (the D1 seed pair 2 run ended before its final step) | Adapters: `MOHDMUBASHIR/ULTRON-27B-S` (`d3243120…`) and `MOHDMUBASHIR/ULTRON-27B-D1` (`fad7f105…`), released 2026-12-06 |
@@ -29,7 +29,7 @@
 | Held-out and hidden test items, candidate pools, evaluation fixtures, the held-out selection procedure and its draw seed | Protected evaluation material |
 | Registered-study protocol modules (decision rules, λ calibration, qualification criteria, research-window drivers, sealed-evaluation custody) and the GPU entry points that import them | Protocol material of the registered study (see `verlx/PROVENANCE.md`) |
 | Records, outputs and grades of the registered study's runs; authorization and signing records; private review material | Custody and review records |
-| The teammates' small-model code, adapters and results, and the class presentation, which shows them | Their work, released by them if they choose |
+| The teammates' small-model code, adapters, raw outputs and evaluation files, and the class presentation | Their work. Only their summary MBPP results (F and U counts for T0 and D1) are published, in README Results § 4, with their permission as confirmed by the lead author |
 | The hand-authored AIE-1.0 code benchmark (hidden probes and reference solutions) and the Stage 2 planning documents | Hidden test material and internal planning |
 | Credentials of any kind | Never stored in any repository |
 

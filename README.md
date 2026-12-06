@@ -137,6 +137,7 @@ Every number below is **exploratory or engineering evidence. None is a confirmat
 | 27B D2-pilot training (seed pair 0) | completed | training (exploratory arm) |
 | Registered D2 (teacher-ranked stop points) | withdrawn before training | design decision, evidence below |
 | Three-arm exploratory comparison on 10 development tasks | completed, published | **exploratory** |
+| Teammates' small-model tracks: Qwen3-0.6B, 1.7B (Janhavi Gajanan Belnekar) and 4B (Mina Fahmy) on 50 MBPP problems | completed by their authors; summary results published (section 4 below) | **exploratory** |
 | **Registered K = 2 confirmatory evaluation** (S and D1, two seed pairs, sealed held-out set) | **not completed** | **no result exists** |
 
 ### 0. Stage 1: what the untouched base model can do (public and generated benchmarks)
@@ -194,7 +195,39 @@ From the [exploratory report](reports/ULTRON_Exploratory_Report_public.pdf): 10 
 
 The report carries the registered label and every disclosure the study's reporting rules require.
 
-### 4. Engineering results (from lab records)
+### 4. Teammates' small-model experiments — MBPP coding performance
+These are **the teammates' own experiments**, run separately from the 27B study above, with a smaller protocol and a different teacher. They are published here with their permission (as confirmed by the lead author).
+
+| Model | Contributor | T0 correctness (F) | D1 correctness (F) | Difference (F) | Natural-stop correctness (U), T0 → D1 |
+|---|---|---|---|---|---|
+| Qwen3-0.6B | Janhavi Gajanan Belnekar | 25/50 (50 %) | 30/50 (60 %) | +10 percentage points | 4/50 → 7/50 |
+| Qwen3-1.7B | Janhavi Gajanan Belnekar | 28/50 (56 %) | 32/50 (64 %) | +8 percentage points | 3/50 → 6/50 |
+| Qwen3-4B | Mina Fahmy | 36/50 (72 %) | 35/50 (70 %) | −2 percentage points | 2/50 → 4/50 |
+
+**Key finding.** D1 was associated with higher observed coding correctness on the 0.6B and 1.7B tracks, but not on the 4B track. Natural stopping remained unreliable in every track: at most 7 of 50 problems were solved after the model ended its reasoning itself.
+
+**Protocol** (the same in all three tracks):
+- 50 MBPP test problems per model (IDs 89–161);
+- a 512-token reasoning budget and a 512-token answer budget;
+- greedy decoding, one attempt per problem;
+- a forced `</think>` when the reasoning budget is exhausted;
+- teacher: Qwen3-8B;
+- T0 is the untrained student, and D1 is the student trained with teacher distillation.
+
+**Metrics:**
+- **F:** the code passes the MBPP tests, with the forced stop *allowed*. It is applied only on attempts that reach the budget, not on every attempt.
+- **U:** the model stopped its reasoning by itself and the code passes.
+
+**How to read these numbers:**
+- **Exploratory.** They are observed differences from one run per arm on 50 problems, not statistically established improvements. The 4B track declined by 2 points, so there is no universal improvement.
+- **Verification.**
+  - 4B: taken from the producer's metrics file and matched by an independent re-grade.
+  - 0.6B and 1.7B: as reported by their author. The raw outputs are not available for independent verification.
+- **Grading** ran the generated code in a timed subprocess, not a fully isolated sandbox.
+- **Scope.** These results concern the 0.6B, 1.7B and 4B students only. They are not results of the 27B models, and they are not part of the registered K = 2 evaluation, which was not completed.
+- **Not published here:** the teammates' code, adapters, raw outputs and evaluation files.
+
+### 5. Engineering results (from lab records)
 - **Deterministic resume is bit-identical.** A new process resumed from a step-32 checkpoint and reproduced steps 33–48 bit for bit in CE, KD, loss, gradient norm and per-step adapter sha256. All 5,648 state entries of the step-48 checkpoints were equal.
 - **Root cause of run-to-run drift.** Without deterministic algorithms, two resumes from the same checkpoint differed by 6.4 × 10⁻³ in CE and 7.8 % in gradient norm (intermediate report, App. B). Strict determinism and a fixed cuBLAS workspace made them identical, at about 1.14× per-step cost in a diagnostic.
 - **12k-token training fits two A30s.** Peak reserved memory was 18.80 GiB, under a 22.5 GiB ceiling, using host-staged placement. Throughput in a 48-step engineering run was 315 tokens/s.
@@ -207,7 +240,7 @@ These facts come from private lab records and are not independently verifiable f
 - **No confirmatory result.** The registered K = 2 evaluation of S and D1 on the sealed held-out set was not completed. H1 and H2 remain untested.
 - **The registered D2 was never trained.** D2-pilot is a different, simpler intervention: stop-token weighting, not teacher-guided stop points.
 - **The comparison is small.** It covers 10 tasks, one sample each, one seed pair, self-custodied and not independently witnessed. Every number in it is descriptive.
-- **No matched base-model comparison.** Nothing here shows that S, D1 or D2-pilot outperform the untrained 27B model on a matched benchmark.
+- **No matched base-model comparison.** Nothing here shows that S, D1 or D2-pilot outperform the untrained 27B model on a matched benchmark. The teammates' small-model tracks (Results § 4) do compare D1 with the untrained student, at 0.6B to 4B, and are exploratory.
 - **The full workflow cannot be rerun from public materials.** The GPU entry points, the registered protocol modules, the held-out set and the run records are not public (see [below](#what-is-not-public)). The library, the tests and the adapters are public.
 
 ## Using the adapters
@@ -268,7 +301,7 @@ cd verlx && python -m unittest discover -s tests                # distillation l
 | registered-study protocol modules (decision rules, λ calibration, qualification criteria) and the GPU entry points that import them | protocol material of the registered study |
 | run records, outputs and grades of the registered study; authorization and review records | custody and review records |
 | optimizer checkpoints of the registered study; D1 seed pair 2 | not released |
-| teammates' small-model code and results, and the class presentation that shows them | their work, released by them if they choose |
+| teammates' small-model code, adapters, raw outputs and evaluation files, and the class presentation | their work; only their summary MBPP results are published here (Results § 4), with their permission |
 | the hand-authored AIE-1.0 code benchmark (hidden probes and reference solutions) and Stage 2 planning documents | hidden test material and internal planning |
 | cluster access details and credentials | never published |
 
