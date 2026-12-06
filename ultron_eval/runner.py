@@ -2,7 +2,8 @@
 
     python3 -B -m ultron_eval.runner --suite SUITE_DIR --model MODEL.json --gen GEN.json \\
         --split dev --out runs/RUN_ID [--tasks T ...] [--no-variants] [--batch-size 8] \\
-        [--shards 2 --shard 0] [--max-attempts 3] [--approve-heldout "Phase E approval ..."]
+        [--limit-per-task K] [--shards 2 --shard 0] [--max-attempts 3] \\
+        [--approve-heldout "Phase E approval ..."]
     python3 -B -m ultron_eval.runner --resume runs/RUN_ID --suite SUITE_DIR [--shard 0]
 
 Run directory:
@@ -29,7 +30,7 @@ import socket
 import sys
 import time
 
-from .backends import FINISH_REASONS, Request, backend_class
+from .backends import BackendFatalError, FINISH_REASONS, Request, backend_class
 from .common import canonical_json, derive_seed, sha256_hex
 from .provenance import GENERATION_CODE, code_sha256, git_state, host_info, now_iso
 from .store import append_records, item_states, read_records, repair_torn_tail
@@ -37,7 +38,7 @@ from .suite import Suite, item_sha256
 from .tasks import TASKS
 
 RUN_FORMAT = "ultron-run-1"
-EXIT_COMPLETE, EXIT_CONFIG, EXIT_INCOMPLETE = 0, 2, 75
+EXIT_COMPLETE, EXIT_CONFIG, EXIT_BACKEND_INIT, EXIT_INCOMPLETE = 0, 2, 3, 75
 
 MODEL_FIELDS = {"name": str, "backend": str, "model_id": str, "revision": str}
 GEN_FIELDS = {"name": str, "arm": str, "enable_thinking": bool, "do_sample": bool,
@@ -46,6 +47,11 @@ GEN_FIELDS = {"name": str, "arm": str, "enable_thinking": bool, "do_sample": boo
 
 class RunError(Exception):
     pass
+
+
+class BackendInitFailed(RunError):
+    """The backend could not start (model files, environment, device, load). Recorded as a
+    session with status backend_init_failed; nothing was generated."""
 
 
 def _require(cfg, fields, what):
@@ -66,15 +72,32 @@ def validate_configs(model_cfg, gen_cfg):
         raise RunError("generation config: sampling needs temperature, top_p and top_k")
 
 
+SAMPLE_RULE = "per task: the K canonical items with the lowest sha256(item_id), plus their variants"
+
+
+def sample_items(items, per_task):
+    """Deterministic, level-unbiased pilot sample (items are sorted by level, so 'first K'
+    would select only the easiest ones)."""
+    picked = set()
+    for task in sorted({i["task"] for i in items}):
+        canon = [i["item_id"] for i in items if i["task"] == task and i["item_id"] == i["group_id"]]
+        picked |= set(sorted(canon, key=sha256_hex)[:per_task])
+    return [i for i in items if i["group_id"] in picked]
+
+
 def build_spec(suite, model_cfg, gen_cfg, split, tasks, variants, batch_size, shards,
-               heldout_approval):
+               heldout_approval, limit_per_task=None):
     validate_configs(model_cfg, gen_cfg)
     if not (isinstance(batch_size, int) and batch_size >= 1 and isinstance(shards, int) and shards >= 1):
         raise RunError("batch_size and shards must be positive integers")
+    if limit_per_task is not None and not (isinstance(limit_per_task, int) and limit_per_task >= 1):
+        raise RunError("limit_per_task must be a positive integer")
     if split == "test" and not heldout_approval:
         raise RunError("held-out policy: the test split needs --approve-heldout naming the approval")
     tasks = sorted(tasks) if tasks else suite.tasks
     items = suite.items(split, tasks, variants)
+    if limit_per_task is not None:
+        items = sample_items(items, limit_per_task)
     plan = [[i["item_id"], item_sha256(i)] for i in items]
     spec = {
         "format": RUN_FORMAT,
@@ -90,6 +113,8 @@ def build_spec(suite, model_cfg, gen_cfg, split, tasks, variants, batch_size, sh
         "code": {"generation_code_sha256": code_sha256(GENERATION_CODE)},
         "heldout_approval": heldout_approval,
     }
+    if limit_per_task is not None:      # key only when sampling, so B2 run identities are unchanged
+        spec["suite"]["sample"] = {"per_task": limit_per_task, "rule": SAMPLE_RULE}
     return spec, items
 
 
@@ -213,12 +238,14 @@ def _batch_records(batch, gens, exc, spec, session, attempts, plan_sha, where, w
                       "wall_s": round(wall, 4)},
             "session": session, "t_end": now_iso(),
         })
+        if g is not None and g.meta is not None:
+            out[-1]["backend_meta"] = g.meta
     return out
 
 
 def run(suite_dir, run_dir, model_cfg, gen_cfg, split, tasks=None, variants=True, batch_size=1,
         shards=1, shard=0, max_attempts=3, heldout_approval=None, break_lock=False,
-        should_stop=lambda: False, argv=None, log=print):
+        should_stop=lambda: False, argv=None, log=print, limit_per_task=None):
     """Create or resume a run (one shard). Returns a summary dict; raises RunError on misuse."""
     spec_path = os.path.join(run_dir, "run.json")
     stored = None
@@ -227,7 +254,7 @@ def run(suite_dir, run_dir, model_cfg, gen_cfg, split, tasks=None, variants=True
             stored = json.load(f)
     suite = Suite(suite_dir, expected_sha256=stored["spec"]["suite"]["sha256"] if stored else None)
     spec, items = build_spec(suite, model_cfg, gen_cfg, split, tasks, variants, batch_size,
-                             shards, heldout_approval)
+                             shards, heldout_approval, limit_per_task)
     chash = config_hash(spec)
     if not 0 <= shard < shards:
         raise RunError(f"shard {shard} out of range for {shards} shards")
@@ -274,14 +301,25 @@ def run(suite_dir, run_dir, model_cfg, gen_cfg, split, tasks=None, variants=True
             log(f"repaired torn final line of {path}; bytes kept in {aside}")
         records, _ = all_records(run_dir)
         states = item_states(records, plan_sha)
-        backend = cls(model_cfg, gen_cfg, {"suite": suite, "split": split, "items": items,
-                                           "variants": variants})
-        _append_event(run_dir, {
-            "event": "start", "session": session, "t": now_iso(), "config_hash": chash,
-            "shard": shard, "shards": shards, "max_attempts": max_attempts, "argv": argv,
-            "host": host_info(), "hardware": backend.hardware(), "git": git_state(),
-            "generation_code_sha256": spec["code"]["generation_code_sha256"],
-            "lock_broken": lock.broken, "torn_tail_moved_to": aside})
+        start = {"event": "start", "session": session, "t": now_iso(), "config_hash": chash,
+                 "shard": shard, "shards": shards, "max_attempts": max_attempts, "argv": argv,
+                 "host": host_info(), "git": git_state(),
+                 "generation_code_sha256": spec["code"]["generation_code_sha256"],
+                 "lock_broken": lock.broken, "torn_tail_moved_to": aside}
+        # B3 context additions: this shard's items (backend pre-flight checks) and the static
+        # batch size. "items" stays the full planned set (B2 contract).
+        try:
+            backend = cls(model_cfg, gen_cfg, {"suite": suite, "split": split, "items": items,
+                                               "variants": variants, "shard_items": mine,
+                                               "batch_size": batch_size})
+        except Exception as e:      # noqa: BLE001 - recorded, then reported with its cause
+            err = f"{type(e).__name__}: {e}"[:2000]
+            _append_event(run_dir, dict(start, hardware=None, backend=None))
+            _append_event(run_dir, {"event": "end", "session": session, "t": now_iso(),
+                                    "status": "backend_init_failed", "generated": 0,
+                                    "terminal": None, "errors_exhausted": None, "error": err})
+            raise BackendInitFailed(f"backend initialization failed: {err}") from e
+        _append_event(run_dir, dict(start, hardware=backend.hardware(), backend=backend.describe()))
         status = "complete"
         try:
             # Pass 0 visits every static batch; later passes retry items whose last attempt
@@ -304,14 +342,18 @@ def run(suite_dir, run_dir, model_cfg, gen_cfg, split, tasks=None, variants=True
                     reqs = [Request(i["item_id"], i["task"], i["prompt"],
                                     item_seed(gen_cfg, i["item_id"]), attempts[i["item_id"]])
                             for i in batch]
-                    t0, gens, exc = time.monotonic(), None, None
+                    t0, gens, exc, fatal = time.monotonic(), None, None, None
                     try:
                         gens = backend.generate(reqs)
+                    except BackendFatalError as e:
+                        exc, fatal = f"{type(e).__name__}: {e}"[:500], e
                     except Exception as e:  # noqa: BLE001 - recorded as an infrastructure error
                         exc = f"{type(e).__name__}: {e}"[:500]
                     recs = _batch_records(batch, gens, exc, spec, session, attempts, plan_sha,
                                           (pass_, k // batch_size), time.monotonic() - t0)
                     append_records(path, recs)
+                    if fatal is not None:
+                        raise fatal
                     for r in recs:
                         st = states.setdefault(r["item_id"], {"terminal": None, "errors": []})
                         if r["status"] == "error":
@@ -321,7 +363,15 @@ def run(suite_dir, run_dir, model_cfg, gen_cfg, split, tasks=None, variants=True
                     summary["generated"] += len(recs)
         except KeyboardInterrupt:
             status, summary["interrupted"] = "interrupted", True
+        except BackendFatalError as e:
+            # Stop instead of burning every remaining item's attempts on a broken device; the
+            # unfinished items keep their attempts for a resume in a fresh process.
+            status, summary["fatal_error"] = "backend_failed", str(e)[:500]
         finally:
+            try:
+                backend_stats = backend.stats()
+            except Exception as e:  # noqa: BLE001 - statistics must never mask the run outcome
+                backend_stats = {"unavailable": f"{type(e).__name__}: {e}"[:200]}
             backend.close()
             terminal = sum(1 for it in mine if states.get(it["item_id"], {}).get("terminal"))
             exhausted = sum(1 for it in mine if not states.get(it["item_id"], {}).get("terminal")
@@ -333,7 +383,9 @@ def run(suite_dir, run_dir, model_cfg, gen_cfg, split, tasks=None, variants=True
             summary.update(status=status, terminal=terminal, errors_exhausted=exhausted)
             _append_event(run_dir, {"event": "end", "session": session, "t": now_iso(),
                                     "status": status, "generated": summary["generated"],
-                                    "terminal": terminal, "errors_exhausted": exhausted})
+                                    "terminal": terminal, "errors_exhausted": exhausted,
+                                    "backend_stats": backend_stats,
+                                    "error": summary.get("fatal_error")})
     return summary
 
 
@@ -349,6 +401,8 @@ def main(argv=None):
     ap.add_argument("--tasks", nargs="+")
     ap.add_argument("--no-variants", action="store_true")
     ap.add_argument("--batch-size", type=int, default=1)
+    ap.add_argument("--limit-per-task", type=int, metavar="K",
+                    help="pilot sample: K canonical items per task (hash-selected) plus their variants")
     ap.add_argument("--shards", type=int, default=1)
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--max-attempts", type=int, default=3)
@@ -368,7 +422,8 @@ def main(argv=None):
             kw = dict(run_dir=a.resume, model_cfg=s["model"], gen_cfg=s["generation"],
                       split=s["suite"]["split"], tasks=s["suite"]["tasks"],
                       variants=s["suite"]["variants"], batch_size=s["execution"]["batch_size"],
-                      shards=s["execution"]["shards"], heldout_approval=s["heldout_approval"])
+                      shards=s["execution"]["shards"], heldout_approval=s["heldout_approval"],
+                      limit_per_task=s["suite"].get("sample", {}).get("per_task"))
         else:
             if not (a.out and a.model and a.gen and a.split):
                 ap.error("--out, --model, --gen and --split are required unless --resume is given")
@@ -378,12 +433,16 @@ def main(argv=None):
                 gen_cfg = json.load(f)
             kw = dict(run_dir=a.out, model_cfg=model_cfg, gen_cfg=gen_cfg, split=a.split,
                       tasks=a.tasks, variants=not a.no_variants, batch_size=a.batch_size,
-                      shards=a.shards, heldout_approval=a.approve_heldout)
+                      shards=a.shards, heldout_approval=a.approve_heldout,
+                      limit_per_task=a.limit_per_task)
         summary = run(a.suite, shard=a.shard, max_attempts=a.max_attempts, break_lock=a.break_lock,
                       should_stop=lambda: stop["flag"], argv=argv, **kw)
     except Exception as e:
         from .store import StoreError
         from .suite import SuiteError
+        if isinstance(e, BackendInitFailed):
+            print(f"error: {e}", file=sys.stderr)
+            return EXIT_BACKEND_INIT
         if isinstance(e, (RunError, SuiteError, StoreError, NotImplementedError)):
             print(f"error: {e}", file=sys.stderr)
             return EXIT_CONFIG

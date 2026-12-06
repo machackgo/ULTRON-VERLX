@@ -36,6 +36,8 @@ def item_sha256(item):
 
 
 def _gold_format_ok(task, problem, gold):
+    if task in TASKS and TASKS[task].gold_check is not None:
+        return TASKS[task].gold_check(problem, gold)
     if not isinstance(gold, dict):
         return False
     if task == "logic.zebra":
@@ -156,6 +158,10 @@ class Suite:
         for ok, what in checks:
             if not ok:
                 raise SuiteError(f"{rel}: item {iid} failed check: {what}")
+        if task.tools is not None and item.get("tools") != task.tools(item["problem"]):
+            raise SuiteError(f"{rel}: item {iid} tool list differs from tools(problem)")
+        if task.tools is None and "tools" in item:
+            raise SuiteError(f"{rel}: item {iid} has a tool list but its task takes none")
         if task.render(item["problem"]) != item["prompt"]:
             raise SuiteError(f"{rel}: item {iid} prompt differs from render(problem) under the "
                              f"current code: template changed without a prompt_version bump?")
@@ -185,7 +191,7 @@ class Suite:
             g = by_id[item["item_id"]]
             if not _gold_format_ok(item["task"], item["problem"], g["gold"]):
                 raise SuiteError(f"gold for {item['item_id']} has the wrong format")
-            if self_check:
+            if self_check and TASKS[item["task"]].gold_response is not None:
                 task = TASKS[item["task"]]
                 r = task.score(item["problem"], g["gold"], task.gold_response(item["problem"], g["gold"]))
                 if r["score"] != 1.0:

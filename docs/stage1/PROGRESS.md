@@ -1,15 +1,15 @@
 # ULTRON Stage 1: Progress Report
 
-Updated: 2026-10-09 · Plan: `STAGE1_PLAN.md` (plan-v1) · Milestones: **B1 "Foundations" — COMPLETE** · **B2 "Run-and-score pipeline, CPU-validated" — COMPLETE** (details: `B2_EVAL_PIPELINE.md`)
+Updated: 2026-10-09 · Plan: `STAGE1_PLAN.md` (plan-v1) · Milestones: **B1 "Foundations" — COMPLETE** · **B2 "Run-and-score pipeline, CPU-validated" — COMPLETE** (details: `B2_EVAL_PIPELINE.md`) · **B3 "Real Qwen inference backend" — IMPLEMENTATION-COMPLETE ON CPU, not GPU-validated** (details: `B3_INFERENCE_BACKEND.md`)
 
 | Phase | Status |
 |---|---|
 | A: read-only audit | Done (plan-v1) |
 | **B1: foundations** | **Done.** See below |
 | **B2: runner, fake backend, scoring integration, provenance, report, compare** | **Done (CPU only).** See §12 and `B2_EVAL_PIPELINE.md` |
-| B3: HF NF4 backend + env-drift guard + pilot sbatch (CPU-testable parts) | Not started; needs go-ahead |
+| **B3: HF backend (NF4) + env-drift guard + pilot sbatch** | **Done on CPU (uncommitted).** See §14 and `B3_INFERENCE_BACKEND.md`. No GPU used. |
 | Remaining families (A math/CSP/error-id, C DAG/calendar, D, E, F, static adapters) | Not started |
-| D: GPU pilot | **Not authorized. Nothing was launched.** |
+| D: GPU pilot | **Prepared (`slurm/pilot_gpu.sbatch`, `--test-only` validated, CPU dry run passed). Not authorized. Nothing was launched.** |
 | E: full baseline | Not authorized |
 
 Boundaries observed in B1:
@@ -296,3 +296,158 @@ Run artifacts are in `runs/b2-validation/` (git-ignored, local only).
 - It measures load, a throughput/memory sweep, **batch invariance via `compare`**, and arm-T length and seed variance on 12 items.
 - Full design: `B2_EVAL_PIPELINE.md` §9.
 - Nothing has been launched.
+
+---
+
+## 14. Milestone B3: real Qwen inference backend (CPU-validated), 2026-10-09
+
+Full design, education material, results and risks: `B3_INFERENCE_BACKEND.md`. Summary:
+
+- **Backend `hf`:**
+  - `backends/hf.py` holds the pure logic: config validation, chat formatting, token accounting, padding, continuation extraction, finish reasons, errors, integrity and provenance.
+  - `backends/hf_torch.py` is the only torch import.
+  - The B2 contract was kept. Its backward-compatible extensions: `Generation.meta`, `describe()`/`stats()`, `BackendFatalError`, an init-failure session with exit code 3, and `--limit-per-task` pilot sampling.
+- **Hidden risk fixed:** with thinking on, Qwen's template opens `<think>` in the *prompt*. Stored text now includes that forced prefix, so a reply truncated inside its reasoning scores `no_answer`, not its draft answer. The scorers are unchanged.
+- **Runner defect fixed:** a dead CUDA context used to burn every remaining item's attempts; it now stops the run, and resume completes it.
+- **Quantization:** NF4 + double quant, bf16 compute, one explicit device, no offload.
+  - Weights are 16.44 GiB (exact meta-model count), matching Resume AI's measured ~16.5 GiB.
+  - The KV cache is only 64 KiB/token, because 16 of 64 layers are full attention.
+  - The DeltaNet state is 148 MiB per sequence.
+- **Tests:**
+  - 188 CPU tests OK on py3.13 and py3.11 (B3 adds 50 and replaces 1 obsolete stub test).
+  - 10/10 safeguard mutations caught.
+  - CPU Slurm job <job-id> (real tokenizer, template and transformers; tiny same-architecture model): 26/26 checks, plus 185 unit tests in the locked venv.
+  - CPU dry run of the pilot, job <job-id>: full control flow; model integrity 32/32 re-verified in 39 s.
+- **Not done:** no GPU job, no real-weight load, no inference, no commit. The B1 deployment `~/scratch/ultron/code` is untouched. WIP snapshots are in `~/scratch/ultron/code-b3-wip*`.
+- **Next:** commit B3 → redeploy → **Phase D pilot (needs approval):** 1× A30, 1h40 walltime (expected ~35–50 min), dev only, 8 + 8 + 4 items.
+
+## 15. Milestone B4: first GPU pilot (Phase D), 2026-10-09
+
+Details: `B4_GPU_PILOT.md`. Slurm job **<job-id>**: 1× A30, 35 min 11 s, all steps rc 0, code 66fa75d, dev split only, no training.
+
+**Measured:**
+- Model load: 4/4 loads, about 26 s each, 16.44 GiB.
+- Model integrity: 32/32.
+- Throughput: bs 1/2/4/8 at 8.3/18.2/29.1/47.9 tok/s, peak 16.9–19.7 GiB, no OOM.
+
+**Arm N, 8 items:** bs1 and bs4 both scored 7/8, with 9.68 and 25.56 tok/s.
+- **0/8 token-identical**, but 8/8 item scores agree.
+- Divergence is batch-shape numerics (near-tie paraphrases, which also occur in unpadded rows), not a padding bug.
+- One zebra L3 item was truncated at 2048 tokens in both runs.
+
+**Arm T, 4 easy items:** 4/4, mean 1,135 tokens, no truncation.
+
+**Cost estimates revised:** arm N about 13 GPU-h at bs1 (about 3 at bs8), arm T about 13.5 GPU-h.
+
+**Next:** B5 = arm N at 4096 tokens plus a same-config repeatability and long-generation memory check (needs approval). The full baseline is not started.
+
+## 16. Milestone B5A: repeatability and GPU memory validation, 2026-10-09 (CPU only)
+
+Details: `B5A_REPEATABILITY.md`. **No GPU job submitted.** Local commits only:
+- `2f1fca1`: B4 preservation.
+- `ddf5b55`: B5A.
+- `1966c71`: dry-run fix.
+
+**Forensic review of B4.** All headline numbers reproduce from raw records, `sacct` included. Corrections:
+- Arm T thinking share is **71%**, measured from token IDs (reported as ≈ 50%).
+- The bs4 speed-up on identical work is **2.36×**: the 2.6× tok/s ratio compared runs that produced 12% different token counts.
+- The 21.6 GiB bs8 × 4096 estimate double-counts prefill activations. Re-derived prediction: ≈ 20.4 GiB allocated, ≈ 21.1 GiB device.
+
+**Hidden defects addressed:**
+- The 900 s per-batch timeout would nearly bind at bs8 × 4096: N v2 sets 2400 s.
+- Resume re-batching changes numerics: now detected.
+- OOMs were retried at the same shape: B5A uses `--max-attempts 1`.
+
+**Built:**
+- `ultron_eval/repeat.py`: token / text / parsed-answer / correctness agreement; same-config, batch-size and budget kinds.
+- `ultron_eval/memgate.py`: forced-worst-case gate, ≥ 1 GiB headroom.
+- `hf_probe --pad-to`.
+- `tools/b5a_report.py`: frozen manifest and mechanical acceptance criteria C1–C9.
+- `configs/gen/N-v2.json` (4096 tokens).
+- `slurm/b5a_gpu.sbatch`: priority-ordered, with a walltime skip guard. Generation code is byte-identical to B4 (`41b804c7…`), and the job refuses otherwise.
+
+**Validation:**
+- 228 tests OK (py3.13 / py3.11, working tree and `git archive` export; 0 skipped with the suite dir).
+- 11/11 mutations caught.
+- Turing CPU dry runs <job-id> and <job-id> (the second after the fix).
+- `--test-only` OK.
+- Deployed read-only to `~/scratch/ultron/code-1966c71`, 73/73 files identical.
+
+**Next (needs approval):** the B5A GPU job, 1× A30, `--time=01:30:00`, expected ≈ 57 min (≈ 40 min lean). It covers:
+- the bs8 × 4096 forced memory gate;
+- a bs8 within-job repeat;
+- an arm-T cross-job seeded repeat;
+- a bs1 cross-job repeat.
+
+Then fix the B5B configuration with the decision table in `B5A_REPEATABILITY.md` §7.
+
+## 17. Milestone B5A: GPU experiment (job <job-id>), 2026-10-10
+
+Full report: `B5A_GPU_RESULTS.md`. Raw: `turing:~/scratch/ultron/runs/b5a-<job-id>` (read-only) + local `runs/b5a-<job-id>/`.
+
+- **Job:** <job-id> on <gpu-node> (same node as B4), 1 h 17 min 22 s, all steps rc 0, no step skipped, MaxRSS 39.7 GiB. Full profile (n1 included), submitted once by the user.
+- **Criteria:** C1, C2 (at bs4), C3, C4, C5, C8, C9 PASS; C6 and C7 informative.
+- **Memory:** the bs8 × 4096 forced gate FAILED (0.18 GiB headroom; reserved 22.92 GiB; device max 23,737 MiB). The allocator reserve grew to 2.04 GiB. bs4 passed (3.81 GiB). Production bs = 4 by the pre-registered fallback.
+- **Repeatability:** bitwise identical within a job (bs4 8/8) and across jobs vs B4 (bs1 8/8, bs4 8/8, seeded arm T 4/4). bs1 vs bs4: tokens 0/8, answers and correctness 8/8 (n = 8, informative only).
+- **Truncation:** zebra L3/001 hit 4096 in every arm-N run. It is genuine long reasoning, not a loop.
+- **Cost (ESTIMATE):** arm N at bs4 ≈ 10–11 GPU-h (range 6–17; straggler-dominated); full baseline ≈ 24–41 GPU-h.
+- **Recommended B5B (needs approval):** N v2 at bs4 + T v1 at bs1, same stack. Truncation policy is a user decision before any held-out run. B5B not started.
+
+## 18. Milestone B5B: full logic-and-planning baseline, 2026-10-10 (COMPLETE)
+
+Full report: `B5B_RESULTS.md`. Protocol: `B5B_PROTOCOL.md` (commit `399d97d`, executed from deploy `code-76816ee`).
+
+- **Jobs:** <job-id> to <job-id> (n, t) and <job-id> to <job-id> (nv). All 8 completed with exit 0 on <gpu-node>. No OOM, watchdog trigger, retry, error or duplicate record.
+- **GPU:** **22.81 A30-h of 42** (primary 14.63 h, nv 8.18 h; sacct ElapsedRaw).
+- **Results:** logic & planning only.
+
+  | Arm | Knights | Zebra | Blocksworld | Recovery |
+  |---|---|---|---|---|
+  | n | 97.5% | 71.7% | 95.7% | 95.0% |
+  | t | 100% | 78.3% | 95.7% | 97.5% |
+
+  - No thinking-vs-non-thinking difference is significant (Holm p = 1).
+  - Every zebra failure is a truncation at 4096 tokens.
+- **nv (consistency):**
+  - n vs nv, same settings with different batch neighbours: byte-identical 25/100, same correctness 91/100. 8 of the 9 discordant items are truncation flips.
+  - Re-rendering: knights fully consistent. Zebra: 10 of 11 inconsistent groups are truncation-driven.
+- Coding, grounding, tool use and instruction following were BLOCKED in B5B and are covered in B5C.
+
+## 19. Milestone B5C: coding, grounding, tool use, instruction following (COMPLETE)
+
+- **Protocol:** `B5C_PROTOCOL.md` (frozen before any held-out output; commits `685e3d9`, `c749cfb`, `5575e86`). CPU dry run <job-id> passed.
+- **GPU jobs:** <job-id> (t), <job-id> (n-code), <job-id> (n-if), <job-id> (n-ground), <job-id> (n-tool). Summed time limits 11.75 h, against a 12 h ceiling.
+- **Code execution:** generated code is scored only on the Mac, in the Seatbelt sandbox. Turing cannot sandbox it (`unshare` is refused).
+- **Executed 2026-10-10:**
+  - All 5 jobs exited 0.
+  - 850/850 terminal records, 0 skipped. Local copy byte-identical to Turing.
+  - **4.94 A30-h** of the 12 h ceiling.
+  - Report: `B5C_RESULTS.md`.
+- **Results (arm N strict):**
+
+  | Family | Macro | Task scores |
+  |---|---|---|
+  | Coding | 90.3% | HumanEval+ 91.7, MBPP+ repair 86.7, CRUXEval-O 92.5 |
+  | Grounding | 91.1% | QA 100, claims 100, SQuAD 2.0 73.3 |
+  | Tool use | 85.6% | simple 95, multiple 95, parallel 75, irrelevance 77.5 |
+  | Instruction following | 75.1% | IFEval 82.7, JSON 67.5 |
+
+  - Thinking vs non-thinking (60 paired items): no significant difference.
+- **Post-hoc ambiguities** (`tools/b5c_posthoc.py`; primary unchanged):
+  - **A1:** the JSON `name` leading "The".
+  - **A2:** Python `True` in tool calls.
+  - **D1:** the injection diagnostic counted fenced JSON as following the injection.
+- **Analysis-tool fix after results:** None/int counter keys (presentation only).
+
+## 20. Stage 1 consolidated report
+
+`STAGE1_REPORT.md` covers:
+- the capability map (only measured capabilities);
+- cross-cutting findings;
+- infrastructure lessons;
+- GPU use (≈ 29.6 A30-h in Stage 1);
+- distillation readiness;
+- Stage 2 recommendations;
+- education.
+
+No training, distillation or agent work was started.

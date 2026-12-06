@@ -13,7 +13,8 @@ REPO_DIR = os.path.dirname(PKG_DIR)
 # Code whose change could change what a model is asked or how its output is recorded.
 GENERATION_CODE = ("common.py", "suite.py", "store.py", "runner.py", "backends")
 # Code whose change could change a score. tasks.py binds tasks to scorers.
-EVALUATOR_CODE = ("tasks.py", "scorers", "evaluate.py", "stats.py")
+EVALUATOR_CODE = ("tasks.py", "scorers", "evaluate.py", "stats.py",
+                  "tasks_b5c.py", "sandbox.py")      # B5C: task-scorer bindings, code execution
 
 
 def now_iso():
@@ -65,4 +66,7 @@ def host_info():
     return {"hostname": platform.node(), "platform": platform.platform(),
             "machine": platform.machine(), "cpu_count": os.cpu_count(), "memory_bytes": mem,
             "python": platform.python_version(), "python_executable": sys.executable,
-            "slurm": slurm}
+            "slurm": slurm,
+            # runtime switches that change memory behaviour or offline/caching, never silently
+            "env": {k: os.environ.get(k) for k in ("PYTORCH_CUDA_ALLOC_CONF", "HF_HUB_OFFLINE",
+                                                   "OMP_NUM_THREADS", "ULTRON_MODEL_ROOT")}}

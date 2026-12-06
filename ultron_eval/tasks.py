@@ -19,6 +19,8 @@ class Task:
     generator_version: str
     prompt_version: str
     make_variant: Optional[Callable] = None
+    tools: Optional[Callable] = None        # problem -> native tool list (B5C tool use)
+    gold_check: Optional[Callable] = None   # (problem, gold) -> bool, used by suite.py (B5C tasks)
 
 
 TASKS = {
@@ -40,6 +42,11 @@ TASKS = {
         lambda p: [p["init"], p["goal"], p["executed"], p["current"]],
         blocksworld.GENERATOR_VERSION, blocksworld.PROMPT_VERSION),
 }
+
+
+from .tasks_b5c import register as _register_b5c  # noqa: E402  (B5C tasks; B1 tasks unchanged)
+
+_register_b5c(TASKS, Task)
 
 
 def score_item(item, gold_record, response):

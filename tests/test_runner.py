@@ -261,8 +261,17 @@ class TestPolicyAndGuards(unittest.TestCase):
             go(os.path.join(tmpdir(), "r"), batch_size=0)
 
     def test_unimplemented_gpu_backend(self):
-        with self.assertRaisesRegex(NotImplementedError, "approval"):
-            go(os.path.join(tmpdir(), "r"), model=load_cfg("models", "qwen3.8-27b-nf4"))
+        with self.assertRaisesRegex(NotImplementedError, "not implemented"):
+            go(os.path.join(tmpdir(), "r"), model=dict(load_cfg("models", "qwen3.8-27b-nf4"), backend="vllm"))
+
+    def test_real_qwen_config_refused_on_login_node_before_loading(self):
+        env = {k: v for k, v in os.environ.items() if k != "SLURM_JOB_ID"}
+        out = os.path.join(tmpdir(), "r")
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("ultron_eval.backends.hf.HFBackend.__init__", side_effect=AssertionError("loaded")):
+            with self.assertRaisesRegex(RunError, "Slurm"):
+                go(out, model=load_cfg("models", "qwen3.8-27b-nf4"))
+        self.assertFalse(os.path.exists(out))             # nothing created, nothing loaded
 
     def test_gpu_backend_refuses_login_node(self):
         class GpuFake(FakeBackend):
@@ -278,7 +287,7 @@ class TestPolicyAndGuards(unittest.TestCase):
         go(out)
         lock = os.path.join(out, "locks", "shard-00-of-01.jsonl.lock")
         for holder, should_block in [({"host": socket.gethostname(), "pid": os.getpid()}, True),
-                                     ({"host": "gpu-9-9", "pid": 1}, True),
+                                     ({"host": "<gpu-node>", "pid": 1}, True),
                                      ({"host": socket.gethostname(), "pid": 2 ** 22 + 7}, False)]:
             with open(lock, "w") as f:
                 json.dump(holder, f)
@@ -289,7 +298,7 @@ class TestPolicyAndGuards(unittest.TestCase):
                 go(out)
                 self.assertFalse(os.path.exists(lock))
         with open(lock, "w") as f:
-            json.dump({"host": "gpu-9-9", "pid": 1}, f)
+            json.dump({"host": "<gpu-node>", "pid": 1}, f)
         go(out, break_lock=True)
 
 

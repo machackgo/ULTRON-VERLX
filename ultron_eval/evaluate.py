@@ -27,7 +27,7 @@ import sys
 from . import stats
 from .common import canonical_json, sha256_hex
 from .provenance import EVALUATOR_CODE, code_sha256, now_iso
-from .runner import all_records, config_hash
+from .runner import all_records, config_hash, sample_items
 from .store import item_states
 from .suite import Suite, item_sha256
 from .tasks import TASKS
@@ -80,8 +80,15 @@ def sessions(run_dir):
                      generation_code_sha256=e["generation_code_sha256"],
                      lock_broken=bool(e.get("lock_broken")),
                      torn_tail_repaired=bool(e.get("torn_tail_moved_to")))
+            if e.get("backend"):        # B3 backends: identity and load metrics
+                b = e["backend"]
+                s["backend"] = {k: b.get(k) for k in ("backend_version", "load", "integrity",
+                                                      "runtime", "tokenizer", "formatting")}
         else:
             s.update(end=e["t"], status=e["status"], generated=e["generated"])
+            for k in ("backend_stats", "error"):
+                if e.get(k) is not None:
+                    s[k] = e[k]
     return sorted(out.values(), key=lambda s: s.get("start", ""))
 
 
@@ -222,7 +229,7 @@ def build_quality(scored, run, sess, b=10000, seed=20261009):
     if spec["suite"]["split"] == "dev":
         caveats.append("DEV SPLIT: small n, used for pipeline/prompt development; no capability claims.")
     hosts = sorted({s.get("host") for s in sess if s.get("host")})
-    hw = sorted({canonical_json(s.get("hardware")) for s in sess if "hardware" in s})
+    hw = sorted({canonical_json(s["hardware"]) for s in sess if s.get("hardware") is not None})
     if len(hw) > 1:
         caveats.append(f"MIXED HARDWARE across sessions ({len(hw)} configurations); "
                        "kernel numerics may differ between items.")
@@ -275,9 +282,24 @@ def build_perf(records, sess, backend):
         "output_tokens_per_s": round(toks / total, 2) if total else None,
         "items_per_s": round(len(records) / total, 3) if total else None,
         "batch_wall_s": {"p50": pct(0.5), "p90": pct(0.9), "max": walls[-1] if walls else None},
-        "sessions": [{k: s.get(k) for k in ("session", "start", "end", "status", "generated", "host")}
-                     for s in sess],
+        "prompt_tokens": sum(r["n_prompt_tokens"] or 0 for r in records),
+        "sessions": [_perf_session(s) for s in sess],
     }
+
+
+def _perf_session(s):
+    out = {k: s.get(k) for k in ("session", "start", "end", "status", "generated", "host")}
+    load = (s.get("backend") or {}).get("load") or {}
+    st = s.get("backend_stats") or {}
+    # Only metrics the backend actually measured; absent values stay absent (never estimated).
+    for k, v in (("load_s", load.get("seconds")),
+                 ("allocated_after_load_bytes", load.get("allocated_after_load_bytes")),
+                 ("peak_allocated_bytes", st.get("peak_allocated_bytes")),
+                 ("peak_reserved_bytes", st.get("peak_reserved_bytes")),
+                 ("oom_batches", st.get("oom_batches")), ("error", s.get("error"))):
+        if v is not None:
+            out[k] = v
+    return out
 
 
 # ---------------------------------------------------------------- markdown
@@ -348,11 +370,14 @@ def evaluate(run_dir, suite_dir, b=10000, log=print):
     if sp["split"] == "test" and not spec["heldout_approval"]:
         raise EvalError("held-out policy: test gold is read only for runs created with an approval")
     suite = Suite(suite_dir, expected_sha256=sp["sha256"])
-    items = suite.items(sp["split"], sp["tasks"], sp["variants"])
+    full = suite.items(sp["split"], sp["tasks"], sp["variants"])
+    items = sample_items(full, sp["sample"]["per_task"]) if "sample" in sp else full
     plan = [[i["item_id"], item_sha256(i)] for i in items]
     if sha256_hex(canonical_json(plan)) != sp["item_set_sha256"]:
         raise EvalError("dataset mismatch: the suite's item set differs from the one the run used")
-    gold = suite.gold(sp["split"], items, variants=sp["variants"])
+    # gold is joined against the complete files (orphan check), then restricted to the run's items
+    gold_all = suite.gold(sp["split"], full, variants=sp["variants"])
+    gold = {i["item_id"]: gold_all[i["item_id"]] for i in items}
     records, torn = all_records(run_dir)
     for name in torn:
         log(f"warning: {name} ends in an incomplete line (crash or a writer still running); ignored")

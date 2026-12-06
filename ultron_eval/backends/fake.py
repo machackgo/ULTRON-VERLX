@@ -47,7 +47,9 @@ def wrong_answer(task, problem, gold):
     if task.startswith("planning.blocksworld"):
         # A strict prefix of an optimal plan cannot reach the goal.
         return "FINAL ANSWER:\n" + "\n".join(gold["reference_plan"][:-1])
-    raise ValueError(task)
+    # B5C tasks: a well-formed answer that cannot be correct (no tool call, no code, null answer)
+    return "FINAL ANSWER:\n" + json.dumps({"answer": "fake-wrong", "status": "answered", "label": "SUPPORTED",
+                                            "citations": [999]})
 
 
 class FakeBackend(Backend):
@@ -64,7 +66,9 @@ class FakeBackend(Backend):
         self.thinking = bool(gen_cfg.get("enable_thinking"))
         suite, items = context["suite"], context["items"]
         self.items = {i["item_id"]: i for i in items}
-        self.gold = suite.gold(context["split"], items, variants=context["variants"], self_check=False)
+        full = suite.items(context["split"], sorted({i["task"] for i in items}), context["variants"])
+        gold = suite.gold(context["split"], full, variants=context["variants"], self_check=False)
+        self.gold = {iid: gold[iid] for iid in self.items}
         self.calls = 0
 
     def planned_outcome(self, item_id):
@@ -72,7 +76,10 @@ class FakeBackend(Backend):
 
     def _correct(self, item):
         from ..tasks import TASKS
-        answer = TASKS[item["task"]].gold_response(item["problem"], self.gold[item["item_id"]])
+        g = TASKS[item["task"]].gold_response
+        if g is None:                    # e.g. IFEval: no canonical response exists
+            return "This response was produced by the fake backend."
+        answer = g(item["problem"], self.gold[item["item_id"]])
         prose = "Working through the constraints one at a time.\n\n"
         if self.thinking:
             return f"<think>\n{prose}</think>\n\nHere is my answer.\n{answer}"

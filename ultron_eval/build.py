@@ -71,6 +71,8 @@ def build(config, out_dir, log=print):
                         "variant": 0, "group_id": item_id,
                         "problem": problem, "prompt": task.render(problem),
                     }
+                    if task.tools is not None:          # B5C tool use: native tool list
+                        item["tools"] = task.tools(problem)
                     items.append(item)
                     golds.append({"item_id": item_id, "gold": gold})
                     for v in range(1, n_var + 1):

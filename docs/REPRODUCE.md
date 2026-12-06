@@ -9,7 +9,7 @@ python -m unittest discover -s tests -t .                     # Stage 1 harness
 python -m unittest discover -s examples/termination_kd_demo   # toy re-implementation of the method
 (cd verlx && python -m unittest discover -s tests)             # distillation library
 ```
-The exact counts from the release check are in `docs/RELEASE_CHECK.md`.
+The exact counts from the release check are in `docs/RELEASE_CHECK.md`. On macOS, the Seatbelt sandbox tests (about 30) must run under a plain interpreter that is not a virtual environment (for example an Anaconda or python.org install); from any virtual environment they fail, because the sandbox profile admits only `sys.prefix`. On other systems they skip.
 
 ## 2. GPU environment (as used on the cluster)
 - **Python:** 3.11.
