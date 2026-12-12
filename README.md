@@ -3,6 +3,17 @@
 **Termination-aware knowledge distillation for code-reasoning language models.**
 WPI CS541 (Deep Learning, Fall 2026), team ULTRON. Lead author: Mohammed Mubashir Uddin Faraz.
 
+<!-- ultron-nav -->
+> **ULTRON repositories.** For the complete, current project, use [CS541-ULTRON-Team-Research](https://github.com/machackgo/CS541-ULTRON-Team-Research).
+>
+> | Repository | Role |
+> |---|---|
+> | [CS541-ULTRON-Team-Research](https://github.com/machackgo/CS541-ULTRON-Team-Research) | **Start here.** Complete team project: all four tracks, team models, report artifact map |
+> | [ULTRON-VERLX](https://github.com/machackgo/ULTRON-VERLX) *(this repository)* | Original 27B code release and model documentation (the team repository contains a superset of this code) |
+> | [CS541-ULTRON-Final-Project](https://github.com/machackgo/CS541-ULTRON-Final-Project) | Earlier public team release, kept for its history; superseded by the team repository |
+> | [Hugging Face collection](https://huggingface.co/collections/MOHDMUBASHIR/ultron-verl-x-termination-aware-distillation) | Released LoRA adapters: the 27B models and Mina Fahmy's 4B models (credited to her) |
+<!-- /ultron-nav -->
+
 [Models on Hugging Face](#released-models) · [Results](#results) · [Reports](#reports) · [Reproduce](#installation-and-tests) · [Citation](#citation)
 
 | At a glance | |
